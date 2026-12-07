@@ -198,14 +198,27 @@ final class DnsGuard {
         DnsGuard g = new DnsGuard(context);
         running = g;
         g.handler.post(() -> {
-            if (g.ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE).getBoolean("loosened", false)) {
-                g.machine.resume(g.tv, SystemClock.elapsedRealtime());
+            try {
+                if (prefs(g.ctx).getBoolean("loosened", false)) {
+                    g.machine.resume(g.tv, SystemClock.elapsedRealtime());
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "resume failed: " + e);   // never take FireHomeService down with it
             }
             g.tick();
         });
         g.ctx.registerReceiver(g.timeReceiver, new IntentFilter(Intent.ACTION_TIME_CHANGED), null, g.handler);
         ConnectivityManager cm = g.ctx.getSystemService(ConnectivityManager.class);
         if (cm != null) cm.registerDefaultNetworkCallback(g.networkCallback, g.handler);
+    }
+
+    /**
+     * Fire OS starts FireHomeService at boot before the user is unlocked, when ordinary SharedPreferences throw
+     * (credential-encrypted storage isn't mounted yet). The guard's one flag lives in device-protected storage,
+     * which is there from the start.
+     */
+    static SharedPreferences prefs(Context ctx) {
+        return ctx.createDeviceProtectedStorageContext().getSharedPreferences(TAG, Context.MODE_PRIVATE);
     }
 
     private void poke() {
@@ -267,8 +280,7 @@ final class DnsGuard {
 
         @Override
         public void remember(boolean loosened) {
-            SharedPreferences p = ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE);
-            p.edit().putBoolean("loosened", loosened).apply();
+            prefs(ctx).edit().putBoolean("loosened", loosened).apply();
         }
 
         @Override
